@@ -94,103 +94,185 @@ Frontend (React) → API Gateway → Microservices
 - Node.js 16+ and npm
 - MongoDB (local or cloud instance)
 
-### Installation
+## Terraform Based Installation
 
-1. **Clone the repository**
+## E-CommerceStore: Docker and Terraform Deployment
+
+This project deploys the [E-CommerceStore starter application](https://github.com/mithlesh008/E-CommerceStore) on a single Ubuntu 22.04 EC2 instance using Terraform and Docker Compose. 
+
+The [Repository](https://github.com/mithlesh008/E-CommerceStore) contains the application source, five Dockerfiles, and infrastructure configuration. MongoDB runs on the private Compose network; only the Nginx frontend publishes a host port.
+
+## Services and images
+
+
+| Service                  | Build context              | Image                                             | Container port |
+| ------------------------ | -------------------------- | ------------------------------------------------- | -------------- |
+| Frontend (React + Nginx) | `frontend/`                | `<dockerhub-username>/ecommerce-frontend:exam-v1` | `80`           |
+| User                     | `backend/user-service/`    | `<dockerhub-username>/ecommerce-user:exam-v1`     | `3001`         |
+| Product                  | `backend/product-service/` | `<dockerhub-username>/ecommerce-product:exam-v1`  | `3002`         |
+| Cart                     | `backend/cart-service/`    | `<dockerhub-username>/ecommerce-cart:exam-v1`     | `3003`         |
+| Order                    | `backend/order-service/`   | `<dockerhub-username>/ecommerce-order:exam-v1`    | `3004`         |
+| MongoDB (dependency)     | Prebuilt                   | `mongo:7`                                         | `27017`        |
+
+
+Nginx serves the React app and proxies `/api/...` requests to the appropriate backend. AWS resources include the VPC, public subnet, internet gateway, route table, security group, and EC2 instance. EC2 user data installs Docker and Compose, generates a demo JWT secret on the host, pulls images from Docker Hub, and starts the stack.
+
+## Prerequisites
+
+* Git, Docker with Buildx and Compose v2, Terraform 1.5 or newer, AWS CLI, `openssl`, and `curl`.
+* A Docker Hub namespace and permission to publish the five app images as public repositories.
+* AWS credentials authorized to provision EC2 and VPC resources in `REGION`.
+
+Run commands from the repository root in Bash:
+
 ```bash
-git clone <repository-url>
-cd ecommerce-microservices
+git clone https://github.com/mithlesh008/E-CommerceStore.git
+cd E-CommerceStore
+docker compose version
+docker buildx version
+terraform version
+aws sts get-caller-identity
 ```
 
-2. **Install dependencies for each service**
+## 1. Build the images
+
 ```bash
+export DOCKERHUB_USERNAME=YOUR_DOCKERHUB_USERNAME
+export IMAGE_TAG=exam-v1
 
-# Install User Service dependencies
-cd backend/user-service && npm install
+(
+  umask 077
+  if [ ! -e .env ]; then
+    printf 'DOCKERHUB_USERNAME=%s\nIMAGE_TAG=%s\nJWT_SECRET=%s\n' \
+      "$DOCKERHUB_USERNAME" "$IMAGE_TAG" "$(openssl rand -hex 32)" > .env
+  fi
+)
 
-# Install Product Service dependencies
-cd ../product-service && npm install
-
-# Install Cart Service dependencies
-cd ../cart-service && npm install
-
-# Install Order Service dependencies
-cd ../order-service && npm install
-
-# Install Frontend dependencies
-cd ../../frontend && npm install
+for service in user product cart order frontend; do
+  context="./backend/${service}-service"
+  if [ "$service" = frontend ]; then context=./frontend; fi
+  docker buildx build --platform linux/amd64 --load \
+    -t "$DOCKERHUB_USERNAME/ecommerce-$service:$IMAGE_TAG" "$context" || break
+done
 ```
 
-3. **Set up environment variables**
+**Images:**
 
-Create `.env` files in each service directory:
-
-**backend/user-service/.env:**
-```env
-PORT=3001
-MONGODB_URI=mongodb://localhost:27017/ecommerce_users
-JWT_SECRET=your-jwt-secret-key
-```
-
-**backend/product-service/.env:**
-```env
-PORT=3002
-MONGODB_URI=mongodb://localhost:27017/ecommerce_products
-```
-
-**backend/cart-service/.env:**
-```env
-PORT=3003
-MONGODB_URI=mongodb://localhost:27017/ecommerce_carts
-PRODUCT_SERVICE_URL=http://localhost:3002
-```
-
-**backend/order-service/.env:**
-```env
-PORT=3004
-MONGODB_URI=mongodb://localhost:27017/ecommerce_orders
-CART_SERVICE_URL=http://localhost:3003
-PRODUCT_SERVICE_URL=http://localhost:3002
-USER_SERVICE_URL=http://localhost:3001
-```
-
-**frontend/.env:**
-```env
-REACT_APP_USER_SERVICE_URL=http://localhost:3001
-REACT_APP_PRODUCT_SERVICE_URL=http://localhost:3002
-REACT_APP_CART_SERVICE_URL=http://localhost:3003
-REACT_APP_ORDER_SERVICE_URL=http://localhost:3004
-```
-
-### Running the Application
-
-
-** Run services individually**
-
-Terminal 1 - User Service:
 ```bash
-cd backend/user-service && npm start
+docker images
+REPOSITORY                                                        TAG                                        IMAGE ID       CREATED        SIZE
+008kaurmithlesh/ecommerce-frontend                                exam-v1                                    5a0661ff6461   2 hours ago    70.1MB
+008kaurmithlesh/ecommerce-order                                   exam-v1                                    b7f5cf279be9   2 hours ago    234MB
+008kaurmithlesh/ecommerce-cart                                    exam-v1                                    083cd24f5023   2 hours ago    234MB
+008kaurmithlesh/ecommerce-product                                 exam-v1                                    debdcf0a2607   2 hours ago    229MB
+008kaurmithlesh/ecommerce-user                                    exam-v1                                    c03fce546d8c   2 hours ago    230MB
 ```
 
-Terminal 2 - Product Service:
+## 2. Test locally and publish
+
 ```bash
-cd backend/product-service && npm start
+docker compose --env-file .env -f terraform/compose.yaml up -d --wait
+curl -fsS http://127.0.0.1:8080/health
+curl -fsS http://127.0.0.1:8080/api/products
+docker compose --env-file .env -f terraform/compose.yaml ps
 ```
 
-Terminal 3 - Cart Service:
+<img width="1901" height="758" alt="00-Local-Test-Done" src="https://github.com/user-attachments/assets/fa38dec4-2dbc-482d-9d23-02e5473934fd" />
+
+The frontend health endpoint should return `Frontend is Live`. An empty product list is expected if no products have been loaded. Use `ps` to verify all four backends are healthy before stopping the local stack:
+
 ```bash
-cd backend/cart-service && npm start
+docker compose --env-file .env -f terraform/compose.yaml down
 ```
 
-Terminal 4 - Order Service:
+Make the five application repositories public on [Docker Hub](https://hub.docker.com/) so EC2 can pull them without credentials. Then publish the same tags you tested:
+
 ```bash
-cd backend/order-service && npm start
+docker login -u "$DOCKERHUB_USERNAME"
+for service in user product cart order frontend; do
+  docker push "$DOCKERHUB_USERNAME/ecommerce-$service:$IMAGE_TAG" || break
+done
 ```
 
-Terminal 5 - Frontend:
+## 3. Deploy to AWS
+
+Copy the example only if you haven’t created `terraform/terraform.tfvars` already:
+
 ```bash
-cd frontend && npm start
+if [ ! -f terraform/terraform.tfvars ]; then
+  cp terraform/terraform.tfvars.example terraform/terraform.tfvars
+fi
 ```
+
+Edit `terraform/terraform.tfvars` and set your actual Docker Hub namespace and tag. Use `Any-Flavour` for this deployment. For example:
+
+```hcl
+aws_region         = "ap-southeast-2"
+instance_type      = "t3.small"
+dockerhub_username = "YOUR_DOCKERHUB_USERNAME"
+image_tag          = "exam-v1"
+```
+
+SSH is optional. To enable it, set both `key_name` to an existing EC2 key pair in Sydney and `ssh_cidr` to your public IPv4 address with `/32`.
+
+```bash
+terraform -chdir=terraform init
+terraform -chdir=terraform validate
+```
+
+<img width="990" height="679" alt="01-Terraform-init" src="https://github.com/user-attachments/assets/184f47b8-e03b-4011-a0a5-01b5baba1548" />
+
+Review the plan before applying. If a previous apply created networking but didn’t launch the instance, use the same Terraform state so it can reuse the existing resources.
+
+```bash
+terraform -chdir=terraform plan
+```
+
+```bash
+terraform -chdir=terraform apply
+```
+
+<img width="1149" height="948" alt="02-terraform-apply" src="https://github.com/user-attachments/assets/dcc6f09a-1977-42ba-bbc6-77118116a2f2" />
+
+
+## 4. Verify the deployment
+
+Wait for EC2 user data to finish installing Docker and starting the containers. Then run:
+
+```bash
+URL=$(terraform -chdir=terraform output -raw frontend_url)
+echo "$URL"
+curl -fsS -i --connect-timeout 5 "$URL/health"
+curl -fsS --connect-timeout 5 "$URL/api/products"
+```
+
+<img width="927" height="311" alt="03-Test-successful" src="https://github.com/user-attachments/assets/b85e56e2-b1ae-411f-9f0e-def92e3492a4" />
+
+
+Open the printed URL in a browser.
+
+<img width="1718" height="1028" alt="website_is_live" src="https://github.com/user-attachments/assets/cb4a49c6-0bc4-4c1a-a966-dc3fdbe77347" />
+
+The observed deployment check was `GET /health` → `HTTP/1.1 200 OK` with `Frontend is Live`. The products request is a separate check of the product backend through Nginx; use the current Terraform output rather than an old IP address.
+
+## Troubleshooting
+If SSH is enabled, verify all four backend container health statuses from the EC2 instance:
+
+```bash
+cd /opt/ecommerce
+sudo docker compose ps
+```
+
+If the frontend isn’t ready after a few minutes, run `sudo tail -n 100 /var/log/cloud-init-output.log` on EC2. From `/opt/ecommerce`, use `sudo docker compose ps -a` and `sudo docker compose logs --tail=50` to identify a failed image pull or unhealthy service. Without SSH, check **EC2 → Instances → Actions → Monitor and troubleshoot → Get system log**. A public HTTPS endpoint is not configured; use only demo data.
+
+## Clean-up Guide
+When the deployment is no longer needed, review the destroy plan and confirm:
+
+```bash
+terraform -chdir=terraform destroy
+```
+
+Destroying the instance also removes its local demo database. EC2, EBS, and public IPv4 usage can consume credits or incur charges depending on the AWS plan.
 
 The application will be available at:
 - Frontend: http://localhost:3000
@@ -227,40 +309,61 @@ The application will be available at:
 ## 📁 Project Structure
 
 ```
-ecommerce-microservices/
-├── backend/
-│   ├── user-service/
-│   │   ├── models/
-│   │   ├── routes/
-│   │   ├── middleware/
-│   │   ├── server.js
-│   │   └── package.json
-│   ├── product-service/
-│   │   ├── models/
-│   │   ├── routes/
-│   │   ├── server.js
-│   │   └── package.json
-│   ├── cart-service/
-│   │   ├── models/
-│   │   ├── routes/
-│   │   ├── server.js
-│   │   └── package.json
-│   └── order-service/
-│       ├── models/
-│       ├── routes/
-│       ├── server.js
-│       └── package.json
-├── frontend/
-│   ├── public/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── contexts/
-│   │   ├── pages/
-│   │   ├── services/
-│   │   ├── App.js
-│   │   └── index.js
-│   └── package.json
-├── package.json
+E-CommerceStore
+├── LICENSE
+├── README.md
+├── backend
+│   ├── cart-service
+│   │   ├── Dockerfile
+│   │   ├── models
+│   │   ├── package.json
+│   │   ├── routes
+│   │   └── server.js
+│   ├── order-service
+│   │   ├── Dockerfile
+│   │   ├── models
+│   │   ├── package.json
+│   │   ├── routes
+│   │   └── server.js
+│   ├── product-service
+│   │   ├── Dockerfile
+│   │   ├── models
+│   │   ├── package.json
+│   │   ├── routes
+│   │   └── server.js
+│   └── user-service
+│       ├── Dockerfile
+│       ├── middleware
+│       ├── models
+│       ├── package.json
+│       ├── routes
+│       └── server.js
+├── frontend
+│   ├── Dockerfile
+│   ├── nginx.conf
+│   ├── package.json
+│   ├── public
+│   │   └── index.html
+│   └── src
+│       ├── App.js
+│       ├── components
+│       ├── contexts
+│       ├── index.css
+│       ├── index.js
+│       ├── pages
+│       └── services
+└── terraform
+    ├── compose.yaml
+    ├── main.tf
+    ├── outputs.tf
+    ├── providers.tf
+    ├── terraform.tfstate
+    ├── terraform.tfstate.backup
+    ├── terraform.tfvars
+    ├── terraform.tfvars.example
+    ├── user_data.sh.tftpl
+    ├── variables.tf
+    └── versions.tf
 └── README.md
 ```
 
@@ -298,7 +401,7 @@ curl http://localhost:3002/api/categories
 5. **Monitoring**: Add logging and monitoring solutions
 6. **Security**: Implement rate limiting, CORS, and other security measures
 
-### Docker Deployment (Future Enhancement)
+### Docker Deployment:
 
 Each service can be containerized with Docker:
 
@@ -313,36 +416,8 @@ EXPOSE 3001
 CMD ["npm", "start"]
 ```
 
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Commit your changes
-4. Push to the branch
-5. Create a Pull Request
-
 ## 📝 License
 
 This project is licensed under the MIT License.
 
-## 🆘 Support
-
-For support and questions:
-- Check the documentation
-- Review API endpoints and expected payloads
-- Ensure all services are running
-- Verify database connections
-- Check environment variables
-
-## 🔮 Future Enhancements
-
-- **API Gateway**: Centralized request routing and authentication
-- **Docker Containerization**: Full containerization with docker-compose
-- **Message Queues**: Async communication between services
-- **Caching**: Redis caching for improved performance
-- **Search Engine**: Elasticsearch for advanced product search
-- **File Upload**: Image upload and management
-- **Email Service**: Order confirmations and notifications
-- **Admin Dashboard**: Administrative interface
-- **Analytics**: Order and user analytics
-- **Payment Integration**: Real payment gateway integration
+n**: Real payment gateway integration
