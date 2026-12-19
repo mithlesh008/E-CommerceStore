@@ -1,0 +1,10 @@
+# Copy this file to terraform.tfvars (which is git-ignored) and fill in your values.
+# Keep your actual values and Terraform state out of GitHub.
+dockerhub_username = "YOUR_DOCKERHUB_USERNAME"
+image_tag          = "exam-v1"
+aws_region         = "ap-south-1"
+instance_type      = "t3.medium"
+
+# Optional. Set both values to enable SSH, and restrict ssh_cidr to your own IPv4 /32.
+# key_name = "YOUR_EXISTING_EC2_KEY_PAIR"
+# ssh_cidr = "YOUR_PUBLIC_IPV4/32"
