@@ -1,6 +1,4 @@
----
-glean_provenance: {"generation_id":"2b1aa649c26e493c89278637e844cefe.1","generated_at":"2026-12-19T15:55:40Z","model":"Glean Assistant 577.50"}
----
+
 # E-CommerceStore: Docker and Terraform Deployment
 
 This project deploys the [E-CommerceStore starter application](https://github.com/AtharvaAI/E-CommerceStore) on a single Ubuntu 22.04 EC2 instance using Terraform and Docker Compose. The [submission repository](https://github.com/mithlesh008/E-CommerceStore) contains the application source, five Dockerfiles, and infrastructure configuration. MongoDB runs on the private Compose network; only the Nginx frontend publishes a host port.
